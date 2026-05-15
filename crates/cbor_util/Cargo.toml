@@ -1,0 +1,18 @@
+[package]
+name        = "cbor_util"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "CBOR helpers (no_std variant matching libcbor_util_nostd)."
+
+[lib]
+name = "cbor_util"
+path = "src/lib.rs"
+
+# Soong: libcbor_util_nostd  (packages/modules/Virtualization/libs/cborutil)
+[dependencies]
+ciborium = { workspace = true }
+coset    = { workspace = true }
+log      = { workspace = true }
+serde    = { workspace = true }

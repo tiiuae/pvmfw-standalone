@@ -1,0 +1,19 @@
+[package]
+name        = "avb_rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Safe Rust wrapper for libavb (no_std variant matching libavb_rs_nostd)."
+
+[lib]
+# AOSP names this crate `avb` (libavb_rs_nostd: crate_name = "avb"). We use
+# the same crate_name so existing source code (`use avb;`) keeps working.
+name = "avb"
+path = "src/lib.rs"
+
+# Soong: libavb_rs_nostd  (external/avb/rust/Android.bp:215).
+# whole_static_libs: libavb_cert_baremetal -> linked by C-deps phase.
+[dependencies]
+avb_bindgen = { path = "bindgen" }
+zerocopy    = { workspace = true, features = ["derive"] }

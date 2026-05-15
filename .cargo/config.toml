@@ -1,0 +1,26 @@
+# Note: we intentionally do NOT set a default `[build] target`. xtask runs on
+# the host; firmware crates are built with an explicit
+# `--target aarch64-unknown-none-softfloat` from xtask. This keeps the same
+# `cargo build` from compiling host tools and firmware in different ways.
+
+# Note: `build-std` is NOT set here. If we set it globally, cargo rebuilds
+# `core` for every workspace crate, which breaks host crates (xtask + its
+# deps) — they need to link against the toolchain's prebuilt `core` via
+# `std`, and pulling in a from-source `core` triggers duplicate-lang-item
+# errors. xtask passes `-Z build-std=core,compiler_builtins` explicitly when
+# it invokes the firmware build.
+
+# Flags that apply only when building for the firmware target.
+[target.aarch64-unknown-none-softfloat]
+rustflags = [
+    "-C", "relocation-model=static",
+    "-C", "force-unwind-tables=yes",
+    "-C", "symbol-mangling-version=v0",
+    "-C", "codegen-units=1",
+    "-Z", "stack-protector=strong",
+    "-Z", "tls-model=local-exec",
+]
+
+# `cargo xtask <subcommand>` -> runs the xtask binary on the host.
+[alias]
+xtask = "run --package xtask --release --"

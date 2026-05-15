@@ -1,0 +1,18 @@
+[package]
+name        = "avb_bindgen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Auto-generated FFI bindings for libavb (no_std variant)."
+build       = "build.rs"
+
+[lib]
+name = "avb_bindgen"
+path = "lib_stub.rs"
+
+[dependencies]
+zerocopy = { workspace = true }
+
+[build-dependencies]
+bindgen = { workspace = true }

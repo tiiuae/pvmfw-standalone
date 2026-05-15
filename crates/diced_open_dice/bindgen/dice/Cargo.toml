@@ -1,0 +1,15 @@
+[package]
+name        = "open_dice_cbor_bindgen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Auto-generated FFI bindings for open-dice (CBOR API, multialg variant)."
+build       = "build.rs"
+
+[lib]
+name = "open_dice_cbor_bindgen"
+path = "lib_stub.rs"
+
+[build-dependencies]
+bindgen = { workspace = true }

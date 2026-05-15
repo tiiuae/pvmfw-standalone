@@ -1,0 +1,21 @@
+[package]
+name        = "bssl_sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Raw FFI bindings for BoringSSL (no_std variant matching libbssl_sys_nostd)."
+build       = "build.rs"
+
+[lib]
+name = "bssl_sys"
+path = "src/lib.rs"
+
+# Mirrors libbssl_sys_nostd
+# (external/boringssl/Android.bp:906) which:
+#   1. Bindgens BoringSSL headers via libbssl_sys_raw_nostd flags (line 738+).
+#   2. Builds the staticfns shim from rust_wrapper.c (libbssl_sys_raw_staticfns).
+#   3. Links libcrypto_baremetal at final link time (provided by C deps phase).
+[build-dependencies]
+bindgen = { workspace = true }
+cc      = { workspace = true }

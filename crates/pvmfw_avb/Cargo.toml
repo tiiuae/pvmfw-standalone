@@ -1,0 +1,19 @@
+[package]
+name        = "pvmfw_avb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "AVB verification glue for pvmfw."
+
+[lib]
+name = "pvmfw_avb"
+path = "src/lib.rs"
+
+# Soong: libpvmfw_avb_nostd  (packages/modules/Virtualization/guest/pvmfw/avb).
+# whole_static_libs: libavb_baremetal -> linked by C-deps phase.
+[dependencies]
+# avb_rs is the package name, but the lib's `name = "avb"` (set in avb_rs's
+# Cargo.toml) means `use avb::*;` works in source.
+avb_rs  = { path = "../avb_rs" }
+tinyvec = { workspace = true }

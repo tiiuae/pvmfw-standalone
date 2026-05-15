@@ -1,0 +1,17 @@
+[package]
+name        = "bssl_avf_error"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "BoringSSL error wrappers shared between bssl_avf and AVF clients."
+
+[lib]
+name = "bssl_avf_error"
+path = "src/lib.rs"
+
+# Soong: libbssl_avf_error_nostd  (packages/modules/Virtualization/libs/bssl/error)
+[dependencies]
+coset  = { workspace = true }
+log    = { workspace = true }
+serde  = { workspace = true }

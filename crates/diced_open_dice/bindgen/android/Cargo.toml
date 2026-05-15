@@ -1,0 +1,18 @@
+[package]
+name        = "open_dice_android_bindgen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Auto-generated FFI bindings for open-dice Android profile."
+build       = "build.rs"
+
+[lib]
+name = "open_dice_android_bindgen"
+path = "lib_stub.rs"
+
+[dependencies]
+open_dice_cbor_bindgen = { path = "../dice" }
+
+[build-dependencies]
+bindgen = { workspace = true }

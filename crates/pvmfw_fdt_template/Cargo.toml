@@ -1,0 +1,12 @@
+[package]
+name        = "pvmfw_fdt_template"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Compiled platform.dts as a const &[u8]. Generated at build time."
+build       = "build.rs"
+
+[lib]
+name = "pvmfw_fdt_template"
+path = "src/lib.rs"

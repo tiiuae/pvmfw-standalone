@@ -1,0 +1,15 @@
+/target
+/target-firmware
+/target-docker
+/.cargo-cache
+**/*.rs.bk
+Cargo.lock.bak
+
+# editor / OS junk
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+docs/

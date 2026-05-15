@@ -1,0 +1,24 @@
+[package]
+name        = "diced_open_dice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "DICE (Device Identifier Composition Engine) wrapper, no_std multialg variant."
+
+[lib]
+name = "diced_open_dice"
+path = "src/lib.rs"
+
+[features]
+# AOSP's libdiced_open_dice_nostd hardcodes the multialg feature.
+default   = ["multialg"]
+multialg  = []
+
+# Soong: libdiced_open_dice_nostd
+# (packages/modules/Virtualization/libs/dice/open_dice).
+[dependencies]
+coset                       = { workspace = true }
+open_dice_android_bindgen   = { path = "bindgen/android" }
+open_dice_cbor_bindgen      = { path = "bindgen/dice" }
+zeroize                     = { workspace = true }

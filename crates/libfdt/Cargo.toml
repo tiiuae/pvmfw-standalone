@@ -1,0 +1,18 @@
+[package]
+name        = "libfdt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Safe Rust wrapper over libfdt (no_std variant matching liblibfdt_nostd)."
+
+[lib]
+name = "libfdt"
+path = "src/lib.rs"
+
+# Soong: liblibfdt_nostd  (packages/modules/Virtualization/libs/libfdt).
+# whole_static_libs: libfdt -> linked transitively by the C-deps phase.
+[dependencies]
+libfdt_bindgen    = { path = "bindgen" }
+static_assertions = { workspace = true }
+zerocopy          = { workspace = true }

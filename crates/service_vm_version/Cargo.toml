@@ -1,0 +1,11 @@
+[package]
+name        = "service_vm_version"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Service VM version constant. Generated trivially in AOSP; written by hand here."
+
+[lib]
+name = "service_vm_version"
+path = "src/lib.rs"

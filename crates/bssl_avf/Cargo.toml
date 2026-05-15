@@ -1,0 +1,21 @@
+[package]
+name        = "bssl_avf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Higher-level BoringSSL wrapper used by AVF (no_std)."
+
+[lib]
+name = "bssl_avf"
+path = "src/lib.rs"
+
+# Soong: libbssl_avf_nostd  (packages/modules/Virtualization/libs/bssl).
+[dependencies]
+bssl_avf_error = { path = "../bssl_avf_error" }
+bssl_sys       = { path = "../bssl_sys" }
+cbor_util      = { path = "../cbor_util" }
+ciborium       = { workspace = true }
+coset          = { workspace = true }
+log            = { workspace = true }
+zeroize        = { workspace = true }

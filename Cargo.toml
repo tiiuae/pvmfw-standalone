@@ -1,0 +1,80 @@
+[workspace]
+resolver = "2"
+members = [
+    "xtask",
+    "crates/service_vm_version",
+    "crates/bssl_avf_error",
+    "crates/cbor_util",
+    "crates/hypervisor_backends",
+    "crates/libfdt",
+    "crates/libfdt/bindgen",
+    "crates/diced_open_dice",
+    "crates/diced_open_dice/bindgen/dice",
+    "crates/diced_open_dice/bindgen/android",
+    "crates/bssl_sys",
+    "crates/bssl_avf",
+    "crates/avb_rs",
+    "crates/avb_rs/bindgen",
+    "crates/pvmfw_avb",
+    "crates/pvmfw_embedded_key",
+    "crates/pvmfw_fdt_template",
+    "crates/vmbase",
+    "crates/pvmfw",
+]
+exclude = []
+
+[workspace.package]
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+version = "0.1.0"
+
+# Third-party crate versions match what AOSP carries today (verified
+# against external/rust/android-crates-io/crates/<name>/Cargo.toml as of
+# AOSP SHA 175a51b30 in packages/modules/Virtualization).
+[workspace.dependencies]
+# Features mirror what AOSP enables on the *_nostd variants of these crates.
+# See the matching Android.bp under external/rust/android-crates-io/crates/<name>/.
+aarch64-paging         = { version = "0.7.0",  default-features = false, features = ["alloc"] }
+bitflags               = { version = "2.9.0",  default-features = false }
+buddy_system_allocator = { version = "0.11.0", default-features = false, features = ["alloc", "use_spin"] }
+cfg-if                 = "1.0.0"
+ciborium               = { version = "0.2.2",  default-features = false }
+ciborium-io            = { version = "0.2.2",  default-features = false, features = ["alloc"] }
+ciborium-ll            = { version = "0.2.2",  default-features = false }
+coset                  = { version = "0.3.8",  default-features = false }
+enumn                  = "0.1.14"
+half                   = { version = "2.2.1",  default-features = false, features = ["alloc"] }
+log                    = { version = "0.4.26", default-features = false }
+once_cell              = { version = "1.21.1", default-features = false, features = ["alloc", "race"] }
+safe-mmio              = "0.2.1"
+serde                  = { version = "1.0.219", default-features = false, features = ["alloc", "derive"] }
+serde_derive           = "1.0.219"
+smccc                  = "0.1.1"
+spin                   = { version = "0.9.8",  default-features = false, features = ["mutex", "once", "spin_mutex"] }
+static_assertions      = "1.1.0"
+thiserror              = { version = "2.0.11", default-features = false }
+thiserror-impl         = "2.0.11"
+tinyvec                = { version = "1.6.0",  default-features = false, features = ["alloc"] }
+uuid                   = { version = "1.12.1", default-features = false }
+virtio-drivers         = "0.9.0"
+zerocopy               = { version = "0.8.23", default-features = false, features = ["alloc", "derive", "simd"] }
+zerocopy-derive        = "0.8.23"
+zeroize                = { version = "1.8.1",  default-features = false, features = ["alloc", "zeroize_derive"] }
+zeroize_derive         = "1.4.2"
+
+# Build-script tooling.
+bindgen                = "0.70"
+cc                     = "1"
+
+[profile.release]
+panic           = "abort"
+opt-level       = 3
+debug           = 2
+lto             = false
+codegen-units   = 1
+overflow-checks = true
+strip           = false
+
+[profile.dev]
+panic = "abort"

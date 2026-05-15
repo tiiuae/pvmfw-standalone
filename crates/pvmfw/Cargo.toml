@@ -1,0 +1,53 @@
+[package]
+name        = "pvmfw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Protected VM Firmware (top-level staticlib)."
+# Disable cargo's bin/lib auto-discovery so it doesn't add an implicit
+# `bin` target for src/main.rs alongside the explicit `lib` below.
+autobins   = false
+autoexamples = false
+autotests  = false
+autobenches = false
+
+[lib]
+# Soong builds libpvmfw as a rust_ffi_static, which produces a staticlib that
+# the final link step pulls in. We mirror that here.
+name       = "pvmfw"
+path       = "src/main.rs"
+crate-type = ["staticlib"]
+
+[features]
+default = ["legacy"]
+# Mirrors Soong's `features: ["legacy"]` on libpvmfw.
+legacy  = []
+
+# Soong: libpvmfw  (packages/modules/Virtualization/guest/pvmfw/Android.bp).
+[dependencies]
+bssl_avf            = { path = "../bssl_avf" }
+cbor_util           = { path = "../cbor_util" }
+ciborium            = { workspace = true }
+ciborium-io         = { workspace = true }
+coset               = { workspace = true }
+diced_open_dice     = { path = "../diced_open_dice" }
+hypervisor_backends = { path = "../hypervisor_backends" }
+libfdt              = { path = "../libfdt" }
+log                 = { workspace = true }
+pvmfw_avb           = { path = "../pvmfw_avb" }
+pvmfw_embedded_key  = { path = "../pvmfw_embedded_key" }
+pvmfw_fdt_template  = { path = "../pvmfw_fdt_template" }
+static_assertions   = { workspace = true }
+tinyvec             = { workspace = true }
+uuid                = { workspace = true }
+virtio-drivers      = { workspace = true }
+vmbase              = { path = "../vmbase" }
+zerocopy            = { workspace = true }
+zeroize             = { workspace = true }
+
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+aarch64-paging     = { workspace = true }
+smccc              = { workspace = true }
+service_vm_version = { path = "../service_vm_version" }
+

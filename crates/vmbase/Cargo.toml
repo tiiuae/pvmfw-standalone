@@ -1,0 +1,41 @@
+[package]
+name        = "vmbase"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Baremetal-VM base runtime: panic handler, memory, exceptions, MMIO, etc."
+
+[lib]
+name = "vmbase"
+path = "src/lib.rs"
+
+[features]
+# AOSP enables these unconditionally on android_arm64. Keep as features so
+# downstream crates (currently just pvmfw) can opt in/out.
+default            = ["compat_android_13", "cpu_feat_hafdbs"]
+compat_android_13  = []
+cpu_feat_hafdbs    = []
+
+# Soong: libvmbase  (packages/modules/Virtualization/libs/libvmbase).
+[dependencies]
+buddy_system_allocator = { workspace = true }
+cfg-if                 = { workspace = true }
+hypervisor_backends    = { path = "../hypervisor_backends" }
+libfdt                 = { path = "../libfdt" }
+log                    = { workspace = true }
+once_cell              = { workspace = true }
+safe-mmio              = { workspace = true }
+spin                   = { workspace = true }
+static_assertions      = { workspace = true }
+thiserror              = { workspace = true }
+tinyvec                = { workspace = true }
+uuid                   = { workspace = true }
+virtio-drivers         = { workspace = true }
+zerocopy               = { workspace = true }
+zeroize                = { workspace = true }
+
+# Soong: target.android_arm64.rustlibs adds aarch64_paging + smccc.
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+aarch64-paging = { workspace = true }
+smccc          = { workspace = true }

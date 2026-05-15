@@ -1,0 +1,12 @@
+[submodule "third_party/boringssl"]
+	path = third_party/boringssl
+	url = https://boringssl.googlesource.com/boringssl
+[submodule "third_party/open-dice"]
+	path = third_party/open-dice
+	url = https://pigweed.googlesource.com/open-dice
+[submodule "third_party/avb"]
+	path = third_party/avb
+	url = https://android.googlesource.com/platform/external/avb
+[submodule "third_party/dtc"]
+	path = third_party/dtc
+	url = https://git.kernel.org/pub/scm/utils/dtc/dtc.git
