@@ -36,7 +36,6 @@ exec docker run --rm -it \
     --user "$(id -u):$(id -g)" \
     -v "$REPO_ROOT":/work \
     -v "$CARGO_CACHE_DIR":/usr/local/cargo/registry \
-    -e CARGO_TARGET_DIR=/work/target-docker \
     -w /work \
     "$IMAGE" \
     "${CMD[@]}"

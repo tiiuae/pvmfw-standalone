@@ -204,36 +204,26 @@ fn build(release: bool) -> Result<()> {
     if release {
         cargo.arg("--release");
     }
-    if let Some(clang) = std::env::var_os("PVMFW_CLANG") {
-        // libclang.so lives one dir up from the clang binary (.../bin/clang ->
-        // .../lib/libclang.so). bindgen uses LIBCLANG_PATH to find it.
+    let clang = std::env::var_os("PVMFW_CLANG").unwrap_or_else(|| "clang".into());
+    if std::env::var_os("PVMFW_CLANG").is_some() {
         let clang_path = PathBuf::from(&clang);
         if let Some(bin_dir) = clang_path.parent() {
             if let Some(install_root) = bin_dir.parent() {
                 cargo.env("LIBCLANG_PATH", install_root.join("lib"));
             }
         }
-        // CLANG_PATH is what bindgen 0.70 uses to find clang itself for
-        // header search; without it it'd run the host clang.
-        cargo.env("CLANG_PATH", &clang);
-        // cc-rs (used by bssl_sys/build.rs to compile rust_wrapper.c) reads
-        // CC_<target> for the cross compiler. Without this, it defaults to
-        // the host `cc`, which emits x86_64 objects that lld then refuses
-        // to mix with our aarch64 output.
-        cargo.env("CC_aarch64-unknown-none-softfloat", &clang);
-        // Force the C cross-compile to use AOSP bionic headers, not the
-        // host glibc. Without -nostdlibinc, AOSP clang still picks up
-        // /usr/include/ and breaks on `<bits/libc-header-start.h>`.
-        let mut cflags = String::from(
-            "--target=aarch64-linux-android10000 -march=armv8-a -nostdlibinc \
-             -D__LIBC_API__=10000 -D__LIBM_API__=10000 -D__LIBDL_API__=10000",
-        );
-        for arg in aosp_isystems(&workspace) {
-            cflags.push(' ');
-            cflags.push_str(&arg.to_string_lossy());
-        }
-        cargo.env("CFLAGS_aarch64-unknown-none-softfloat", cflags);
     }
+    cargo.env("CLANG_PATH", &clang);
+    cargo.env("CC_aarch64-unknown-none-softfloat", &clang);
+    let mut cflags = String::from(
+        "--target=aarch64-linux-android10000 -march=armv8-a -nostdlibinc \
+         -D__LIBC_API__=10000 -D__LIBM_API__=10000 -D__LIBDL_API__=10000",
+    );
+    for arg in aosp_isystems(&workspace) {
+        cflags.push(' ');
+        cflags.push_str(&arg.to_string_lossy());
+    }
+    cargo.env("CFLAGS_aarch64-unknown-none-softfloat", cflags);
     let isystems_str = aosp_isystems(&workspace)
         .into_iter()
         .map(|s| s.to_string_lossy().into_owned())
@@ -265,17 +255,12 @@ fn build(release: bool) -> Result<()> {
     for (rel, obj_name) in asm_sources {
         let src = workspace.join(rel);
         let obj = asm_obj_dir.join(obj_name);
-        // Use the same firmware target as the Rust crates so the resulting
-        // ELF flavors match at link time. The asm files only `#include`
-        // local "common.h", so they don't need bionic headers.
-        // Use aarch64-linux-android10000 for asm too (AOSP clang doesn't
-        // accept aarch64-unknown-none-softfloat as a triple). Object files
-        // produced by aarch64-linux-android* are link-compatible with the
-        // Rust staticlib produced by rustc for aarch64-unknown-none-softfloat
-        // — both are ELF/AArch64/System-V.
+        // Match the bare-metal target used at link time so OSABI matches
+        // rustc's aarch64-unknown-none-softfloat output. Stock lld rejects
+        // mixing OSABI=Linux/Android objects with OSABI=NONE.
         let mut cmd = Command::new(clang_for_link());
         cmd.args([
-            "--target=aarch64-linux-android10000",
+            "--target=aarch64-none-elf",
             "-march=armv8-a",
             "-c",
             "-fPIC",
