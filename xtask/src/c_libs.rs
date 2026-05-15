@@ -119,6 +119,10 @@ impl CBuild {
             let h = std::hash::Hasher::finish(&hasher);
             let obj = obj_dir.join(format!("{stem}-{h:016x}.o"));
 
+            if !needs_rebuild(&obj, &[src.as_path()])? {
+                objs.push(obj);
+                continue;
+            }
             cmd.arg("-c").arg(src).arg("-o").arg(&obj);
             let status = cmd.status().with_context(|| format!("clang spawn for {src:?}"))?;
             if !status.success() {
@@ -128,6 +132,10 @@ impl CBuild {
         }
 
         let archive = self.out_dir.join(format!("lib{name}.a"));
+        let obj_refs: Vec<&Path> = objs.iter().map(|p| p.as_path()).collect();
+        if !needs_rebuild(&archive, &obj_refs)? {
+            return Ok(archive);
+        }
         let _ = fs::remove_file(&archive);
         // Prefer llvm-ar (target-agnostic, ships with clang); fall back to
         // system ar. Both produce a valid System V archive.
@@ -143,6 +151,21 @@ impl CBuild {
         }
         Ok(archive)
     }
+}
+
+/// True if `out` is missing or older than any of `deps`.
+fn needs_rebuild(out: &Path, deps: &[&Path]) -> Result<bool> {
+    let out_mtime = match fs::metadata(out) {
+        Ok(m) => m.modified().context("out mtime")?,
+        Err(_) => return Ok(true),
+    };
+    for d in deps {
+        let dm = fs::metadata(d).with_context(|| format!("stat {d:?}"))?.modified()?;
+        if dm > out_mtime {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Glob convenience: collect every file in `dir` whose name matches one of
