@@ -33,6 +33,7 @@ use core::ops::Range;
 use hypervisor_backends::DeviceAssigningHypervisor;
 use libfdt::{Fdt, FdtError, FdtNode, FdtNodeMut, Phandle, Reg};
 use log::error;
+use log::info;
 use log::warn;
 use zerocopy::byteorder::big_endian::U32;
 use zerocopy::FromBytes as _;
@@ -772,6 +773,12 @@ impl AssignedDeviceInfo {
             if reg.size != phys_reg.size {
                 return Err(DeviceAssignmentError::InvalidRegSize(reg.size, phys_reg.size));
             }
+            info!(
+                "Device assignment: DEV_REQ_MMIO for MMIO {:#x}..{:#x} ({} granule(s))",
+                reg.addr,
+                reg.addr + reg.size,
+                reg.size / granule as u64
+            );
             for offset in (0..reg.size).step_by(granule) {
                 let expected_token = phys_reg.addr + offset;
                 // If this call returns successfully, hyp has mapped the MMIO granule.
@@ -848,6 +855,7 @@ impl AssignedDeviceInfo {
         // So we need to mark what's matched or not.
         let mut physical_device_iommu = physical_device_iommu.to_vec();
         for (pviommu, vsid) in iommus {
+            info!("Device assignment: DEV_REQ_DMA for pviommu {:?} vsid {:?}", pviommu, vsid);
             let (id, sid) =
                 hypervisor.get_phys_iommu_token(pviommu.id.into(), vsid.0.into()).map_err(|e| {
                     error!("Hypervisor error while requesting IOMMU token ({pviommu:?}, {vsid:?}): {e}");

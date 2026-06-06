@@ -45,7 +45,10 @@ use tinyvec::ArrayVec;
 use vmbase::fdt::pci::PciMemoryFlags;
 use vmbase::fdt::pci::PciRangeType;
 use vmbase::fdt::SwiotlbInfo;
-use vmbase::layout::{crosvm::MEM_START, MAX_VIRT_ADDR};
+use vmbase::layout::{
+    crosvm::{MEM_START, PVMFW_START},
+    MAX_VIRT_ADDR,
+};
 use vmbase::memory::SIZE_4KB;
 use vmbase::util::RangeExt as _;
 use zerocopy::IntoBytes as _;
@@ -248,11 +251,24 @@ fn read_and_validate_memory_range(
         error!("Memory base address {:#x} is not aligned to {:#x}", base, alignment);
         return Err(RebootReason::InvalidFdt);
     }
-    // For simplicity, force a hardcoded memory base, for now.
-    if base != MEM_START {
-        error!("Memory base address {:#x} is not {:#x}", base, MEM_START);
+    // crosvm 658cb3d31 ("arch: fdt: put pvmfw region in /memory node") folds the
+    // pvmfw firmware region (PVMFW_START..MEM_START) into /memory so the guest can
+    // reclaim it, making the advertised base PVMFW_START. Accept that layout but
+    // trim the firmware region off the front, so only main RAM is managed and
+    // re-advertised (patch_memory_range emits MEM_START + the trimmed size); older
+    // crosvm advertises MEM_START directly. Reject any other base.
+    // TODO: the reclaim could be honoured instead: jump_to_payload
+    // already zeroes .data/.bss and the stacks at handoff, preserving only the
+    // next-stage DICE handover, which is advertised via the google,open-dice
+    // /reserved-memory node. Declining is simply the smaller change.
+    let range = if base == MEM_START {
+        range
+    } else if base == PVMFW_START {
+        MEM_START..range.end
+    } else {
+        error!("Memory base address {:#x} is not {:#x} or {:#x}", base, MEM_START, PVMFW_START);
         return Err(RebootReason::InvalidFdt);
-    }
+    };
 
     let size = range.len();
     if size % alignment != 0 {
@@ -636,9 +652,33 @@ impl<const N: usize> Iterator for CellChunkIterator<'_, N> {
 fn read_pci_info_from(fdt: &Fdt) -> libfdt::Result<PciInfo> {
     let node = fdt.compatible_nodes(c"pci-host-cam-generic")?.next().ok_or(FdtError::NotFound)?;
 
-    let mut ranges = node.ranges::<(u32, u64), u64, u64>()?.ok_or(FdtError::NotFound)?;
-    let range0 = ranges.next().ok_or(FdtError::NotFound)?;
-    let range1 = ranges.next().ok_or(FdtError::NotFound)?;
+    // crosvm may advertise an I/O (IoSpace) window ahead of its MMIO windows and emit
+    // the low window as Memory32 rather than Memory64. `PciInfo` carries exactly two
+    // memory windows and cannot represent an I/O window, so skip non-memory
+    // (IoSpace/ConfigSpace) ranges and keep the first two memory windows, accepting
+    // both Memory32 and Memory64 (as vmbase::fdt::pci::parse_ranges does).
+    //
+    // TODO(pci-io): the I/O window is dropped, so a guest cannot use a passthrough
+    // device's legacy I/O-port BAR. Forwarding it would need a third range in PciInfo
+    // and the template PCI node, a separate validation path (the bus==cpu identity
+    // check in validate_pci_addr_range doesn't hold for I/O space, and the window
+    // must not overlap RAM, the CAM, the BAR windows, or the UART page at 0x0), and
+    // crosvm's io_base moved off 0x0.
+    let ranges = node.ranges::<(u32, u64), u64, u64>()?.ok_or(FdtError::NotFound)?;
+    let mut mem_ranges = ranges.filter(|r| {
+        let range_type = PciMemoryFlags(r.addr.0).range_type();
+        let keep = matches!(range_type, PciRangeType::Memory32 | PciRangeType::Memory64);
+        if !keep {
+            warn!(
+                "Skipping non-memory PCI range (type {range_type:?}, bus {:#x}); \
+                 not forwarded to guest",
+                r.addr.1
+            );
+        }
+        keep
+    });
+    let range0 = mem_ranges.next().ok_or(FdtError::NotFound)?;
+    let range1 = mem_ranges.next().ok_or(FdtError::NotFound)?;
 
     let irq_masks = node.getprop_cells(c"interrupt-map-mask")?.ok_or(FdtError::NotFound)?;
     let mut chunks = CellChunkIterator::<{ PciInfo::IRQ_MASK_CELLS }>::new(irq_masks);
@@ -668,8 +708,8 @@ fn validate_pci_info(pci_info: &mut PciInfo, memory_range: &Range<usize>) -> Res
     for irq_mask in pci_info.irq_masks.iter() {
         validate_pci_irq_mask(irq_mask)?;
     }
-    for (idx, irq_map) in pci_info.irq_maps.iter().enumerate() {
-        validate_pci_irq_map(irq_map, idx)?;
+    for irq_map in pci_info.irq_maps.iter() {
+        validate_pci_irq_map(irq_map)?;
     }
     Ok(())
 }
@@ -684,7 +724,9 @@ fn validate_pci_addr_range(
     let cpu_addr = range.parent_addr;
     let size = range.size;
 
-    if range_type != PciRangeType::Memory64 {
+    // Accept both Memory32 and Memory64 windows (crosvm may emit the low window as
+    // Memory32); IoSpace/ConfigSpace are already filtered out in read_pci_info_from.
+    if !matches!(range_type, PciRangeType::Memory32 | PciRangeType::Memory64) {
         error!("Invalid range type {:?} for bus address {:#x} in PCI node", range_type, bus_addr);
         return Err(RebootReason::InvalidFdt);
     }
@@ -732,8 +774,8 @@ fn validate_pci_irq_mask(irq_mask: &PciIrqMask) -> Result<(), RebootReason> {
     Ok(())
 }
 
-fn validate_pci_irq_map(irq_map: &PciIrqMap, idx: usize) -> Result<(), RebootReason> {
-    const PCI_DEVICE_IDX: usize = 11;
+fn validate_pci_irq_map(irq_map: &PciIrqMap) -> Result<(), RebootReason> {
+    const PCI_DEVICE_MASK: u32 = 0xf800; // device bits [15:11], per the interrupt-map-mask
     const PCI_IRQ_ADDR_ME: u32 = 0;
     const PCI_IRQ_ADDR_LO: u32 = 0;
     const PCI_IRQ_INTC: u32 = 1;
@@ -750,13 +792,30 @@ fn validate_pci_irq_map(irq_map: &PciIrqMap, idx: usize) -> Result<(), RebootRea
     let gic_irq_number = irq_map[8];
     let gic_irq_type = irq_map[9];
 
-    let phys_hi: u32 = (0x1 << PCI_DEVICE_IDX) * (idx + 1) as u32;
-    let expected_pci_addr = (phys_hi, PCI_IRQ_ADDR_ME, PCI_IRQ_ADDR_LO);
-
-    if pci_addr != expected_pci_addr {
-        error!("PCI device address {:#x} {:#x} {:#x} in interrupt-map is different from expected address \
-               {:#x} {:#x} {:#x}",
-               pci_addr.0, pci_addr.1, pci_addr.2, expected_pci_addr.0, expected_pci_addr.1, expected_pci_addr.2);
+    // Validate that the PCI device address is well-formed (mid/low cells zero, high
+    // cell carrying only device bits) but accept any device number. Upstream required
+    // the Nth interrupt-map entry to be device N+1; that dense layout doesn't hold
+    // once virtio peers use MSI (contributing no INTx rows) and a passthrough device
+    // sits at an arbitrary guest slot. The interrupt-map reaches the guest verbatim,
+    // so only structural checks apply here.
+    //
+    // TODO(pci-irq): this trusts the host's device-to-SPI routing within the
+    // structural bounds below. A hostile host already controls device emulation and
+    // interrupt injection, so at worst it can misroute guest interrupt delivery;
+    // pvmfw and guest protected memory stay covered by stage-2 / pvIOMMU /
+    // MMIO_GUARD. Tighten if a concrete threat requires it.
+    if pci_addr.1 != PCI_IRQ_ADDR_ME || pci_addr.2 != PCI_IRQ_ADDR_LO {
+        error!(
+            "PCI interrupt-map address has non-zero mid/low cells: {:#x} {:#x}",
+            pci_addr.1, pci_addr.2
+        );
+        return Err(RebootReason::InvalidFdt);
+    }
+    if pci_addr.0 & !PCI_DEVICE_MASK != 0 {
+        error!(
+            "PCI interrupt-map device address {:#x} has bus/function/register bits set",
+            pci_addr.0
+        );
         return Err(RebootReason::InvalidFdt);
     }
 
@@ -783,11 +842,12 @@ fn validate_pci_irq_map(irq_map: &PciIrqMap, idx: usize) -> Result<(), RebootRea
         return Err(RebootReason::InvalidFdt);
     }
 
-    let irq_nr: u32 = AARCH64_IRQ_BASE + (idx as u32);
-    if gic_irq_number != irq_nr {
+    // Accept any SPI at or above crosvm's base, rather than the dense
+    // AARCH64_IRQ_BASE + idx assignment (which assumed dense device ordering).
+    if gic_irq_number < AARCH64_IRQ_BASE {
         error!(
-            "GIC irq number {:#x} in interrupt-map is unexpected. Expected {:#x}",
-            gic_irq_number, irq_nr
+            "GIC irq number {:#x} in interrupt-map is below the SPI base {:#x}",
+            gic_irq_number, AARCH64_IRQ_BASE
         );
         return Err(RebootReason::InvalidFdt);
     }
@@ -1140,6 +1200,19 @@ fn patch_psci(fdt: &mut Fdt, psci: &PsciInfo) -> libfdt::Result<()> {
     Ok(())
 }
 
+/// A `pkvm,pviommu` node captured verbatim from the (untrusted) host FDT, for
+/// re-emission into the template-derived guest DT. See `patch_pviommu_info`.
+#[derive(Debug)]
+struct PviommuInfo {
+    name: CString,
+    phandle: u32,
+    iommu_cells: u32,
+    id: u32,
+}
+
+/// Max number of carried-forward `pkvm,pviommu` nodes.
+const MAX_PVIOMMUS: usize = 8;
+
 #[derive(Debug)]
 pub struct DeviceTreeInfo {
     initrd_range: Option<(DeviceTreeInteger, DeviceTreeInteger)>,
@@ -1156,6 +1229,11 @@ pub struct DeviceTreeInfo {
     vcpufreq_info: Option<VcpufreqInfo>,
     wdt_info: Option<WdtInfo>,
     psci: PsciInfo,
+    // pkvm,pviommu nodes + PCI iommu-map carried verbatim from the untrusted host FDT
+    // when no VM DTBO is supplied; not validated via the device-assignment HVCs (see
+    // read_pviommu_info).
+    pviommus: Vec<PviommuInfo>,
+    pci_iommu_map: Option<Vec<u8>>,
 }
 
 impl DeviceTreeInfo {
@@ -1165,6 +1243,45 @@ impl DeviceTreeInfo {
         const GIC_REDIST_SIZE_PER_CPU: usize = 32 * SIZE_4KB;
 
         GIC_REDIST_SIZE_PER_CPU.checked_mul(num_cpus)
+    }
+}
+
+/// Logs an overview of MSI/PCI-relevant DT structure, so the untrusted host *input*
+/// (which `sanitize_device_tree` discards via `clone_from(FDT_TEMPLATE)`) can be
+/// compared against the template-derived guest *output*: anything present in the
+/// input but missing from the output was dropped by the template rebuild.
+fn log_dt_msi_overview(fdt: &Fdt, label: &str) {
+    debug!("[DT/{label}] top-level nodes:");
+    match fdt.root().subnodes() {
+        Ok(subnodes) => {
+            for node in subnodes {
+                if let Ok(name) = node.name() {
+                    debug!("[DT/{label}]   /{}", name.to_str().unwrap_or("<non-utf8>"));
+                }
+            }
+        }
+        Err(e) => debug!("[DT/{label}] failed to walk top-level nodes: {e}"),
+    }
+
+    let present = |compatible: &CStr| {
+        fdt.compatible_nodes(compatible).map(|mut it| it.next().is_some()).unwrap_or(false)
+    };
+    debug!("[DT/{label}] GIC ITS (arm,gic-v3-its) present: {}", present(c"arm,gic-v3-its"));
+    debug!("[DT/{label}] pkvm,pviommu present: {}", present(c"pkvm,pviommu"));
+
+    match fdt.compatible_nodes(c"pci-host-cam-generic").ok().and_then(|mut it| it.next()) {
+        Some(pci) => {
+            let has = |p: &CStr| matches!(pci.getprop(p), Ok(Some(_)));
+            debug!(
+                "[DT/{label}] pci: msi-parent={} msi-map={} interrupt-map={} ranges={} iommu-map={}",
+                has(c"msi-parent"),
+                has(c"msi-map"),
+                has(c"interrupt-map"),
+                has(c"ranges"),
+                has(c"iommu-map"),
+            );
+        }
+        None => debug!("[DT/{label}] pci: no pci-host-cam-generic node"),
     }
 }
 
@@ -1184,6 +1301,17 @@ pub fn sanitize_device_tree(
     };
 
     let info = parse_device_tree(fdt, vm_dtbo.as_deref(), guest_page_size, hyp_page_size)?;
+
+    // Log the untrusted host DT before it is discarded for the template (below).
+    log_dt_msi_overview(fdt, "host-input");
+    if info.device_assignment.is_some() {
+        info!("Device assignment: VM DTBO present; assigned devices are validated via pKVM HVCs");
+    } else {
+        info!(
+            "Device assignment: no VM DTBO; forwarding host pviommu/iommu-map unvalidated \
+             and pre-assigning each device via the DEV_REQ_DMA HVC"
+        );
+    }
 
     fdt.clone_from(FDT_TEMPLATE).map_err(|e| {
         error!("Failed to instantiate FDT from the template DT: {e}");
@@ -1225,6 +1353,9 @@ pub fn sanitize_device_tree(
     }
 
     patch_device_tree(fdt, &info)?;
+
+    // Log the final guest DT, for comparison against "host-input" above.
+    log_dt_msi_overview(fdt, "guest-output");
 
     // TODO(b/317201360): Ensure no overlapping in <reg> among devices
 
@@ -1346,6 +1477,11 @@ fn parse_device_tree(
         RebootReason::InvalidFdt
     })?;
 
+    let (pviommus, pci_iommu_map) = read_pviommu_info(fdt).map_err(|e| {
+        error!("Failed to read pviommu info from DT: {e}");
+        RebootReason::InvalidFdt
+    })?;
+
     Ok(DeviceTreeInfo {
         initrd_range,
         memory_range,
@@ -1361,7 +1497,111 @@ fn parse_device_tree(
         vcpufreq_info,
         wdt_info,
         psci,
+        pviommus,
+        pci_iommu_map,
     })
+}
+
+/// Reads `pkvm,pviommu` nodes and the PCI `iommu-map` from the (untrusted) host FDT.
+///
+/// crosvm emits these to describe how a passed-through device's DMA is isolated by the
+/// pKVM pvIOMMU. pvmfw then discards the host FDT in `clone_from(FDT_TEMPLATE)`, so
+/// without carrying them the guest has no IOMMU topology and passthrough DMA does not
+/// work.
+///
+/// TODO(pci-iommu): this trusts the host-provided IOMMU topology as-is. The validated
+/// route is the device-assignment VM DTBO, confirmed against pKVM via the DEV_REQ_MMIO
+/// and DEV_REQ_DMA HVCs in `device_assignment.rs`; production builds should use that.
+fn read_pviommu_info(fdt: &Fdt) -> libfdt::Result<(Vec<PviommuInfo>, Option<Vec<u8>>)> {
+    let mut pviommus = Vec::new();
+    let mut nodes = fdt.compatible_nodes(c"pkvm,pviommu")?;
+    while let Some(node) = nodes.next() {
+        if pviommus.len() >= MAX_PVIOMMUS {
+            warn!("More than {MAX_PVIOMMUS} pkvm,pviommu nodes; ignoring the rest");
+            break;
+        }
+        let name = CString::new(node.name()?.to_bytes()).map_err(|_| FdtError::BadValue)?;
+        let phandle = node.getprop_u32(c"phandle")?.ok_or(FdtError::NotFound)?;
+        let iommu_cells = node.getprop_u32(c"#iommu-cells")?.ok_or(FdtError::NotFound)?;
+        let id = node.getprop_u32(c"id")?.ok_or(FdtError::NotFound)?;
+        pviommus.push(PviommuInfo { name, phandle, iommu_cells, id });
+    }
+
+    let iommu_map = fdt
+        .compatible_nodes(c"pci-host-cam-generic")?
+        .next()
+        .and_then(|pci| pci.getprop(c"iommu-map").ok().flatten())
+        .map(|bytes| bytes.to_vec());
+
+    Ok((pviommus, iommu_map))
+}
+
+/// Re-emits the carried `pkvm,pviommu` nodes and PCI `iommu-map` into the guest DT.
+/// Only used when device assignment is inactive (no VM DTBO); the validated overlay
+/// path owns this otherwise. Trusts host topology; see `read_pviommu_info`.
+fn patch_pviommu_info(
+    fdt: &mut Fdt,
+    pviommus: &[PviommuInfo],
+    iommu_map: &Option<Vec<u8>>,
+) -> libfdt::Result<()> {
+    for pv in pviommus {
+        info!(
+            "Carrying host pkvm,pviommu node {:?} (id {:#x}, phandle {:#x}) into guest DT \
+             (unvalidated host IOMMU topology)",
+            pv.name, pv.id, pv.phandle
+        );
+        let mut node = fdt.root_mut().add_subnode(pv.name.as_c_str())?;
+        node.setprop(c"compatible", b"pkvm,pviommu\0")?;
+        node.setprop(c"#iommu-cells", &pv.iommu_cells.to_be_bytes())?;
+        node.setprop(c"id", &pv.id.to_be_bytes())?;
+        node.setprop(c"phandle", &pv.phandle.to_be_bytes())?;
+    }
+    if let Some(map) = iommu_map {
+        let mut pci =
+            fdt.root_mut().next_compatible(c"pci-host-cam-generic")?.ok_or(FdtError::NotFound)?;
+        pci.setprop(c"iommu-map", map)?;
+    }
+    Ok(())
+}
+
+/// Pre-assigns each forwarded passthrough device to this VM by issuing the `DEV_REQ_DMA`
+/// HVC (`get_phys_iommu_token`) for its `(pviommu_id, vsid)`, parsed from the PCI
+/// `iommu-map`. In EL2 this runs `pkvm_device_request_dma`, which assigns the device
+/// group to the VM; without it, `pkvm_devices_get_context` sees the device unassigned
+/// and the guest's pviommu `ATTACH_DEV` fails with `-EPERM`. This is the "pvmfw (or
+/// another trusted entity) must pre-assign the device" step pKVM's `device.c` expects.
+///
+/// TODO(pci-iommu): unlike the device-assignment path, the returned physical token is
+/// not cross-checked against an expected value.
+fn assign_pviommu_devices(pviommus: &[PviommuInfo], iommu_map: &Option<Vec<u8>>) {
+    let Some(map) = iommu_map else { return };
+    let Some(hypervisor) = get_device_assigner() else {
+        warn!("No device-assigning hypervisor; cannot pre-assign passthrough device(s)");
+        return;
+    };
+    // iommu-map entries are <rid pviommu_phandle vsid length>, four big-endian u32 cells
+    // each (length cell == #iommu-cells == 1).
+    for entry in map.chunks_exact(4 * size_of::<u32>()) {
+        let cell = |i: usize| u32::from_be_bytes(entry[i * 4..i * 4 + 4].try_into().unwrap());
+        let phandle = cell(1);
+        let vsid = cell(2);
+        let Some(pv) = pviommus.iter().find(|p| p.phandle == phandle) else {
+            warn!("iommu-map references unknown pviommu phandle {phandle:#x}; skipping assign");
+            continue;
+        };
+        match hypervisor.get_phys_iommu_token(pv.id.into(), vsid.into()) {
+            Ok((iommu, sid)) => info!(
+                "Pre-assigned passthrough device via DEV_REQ_DMA: pviommu id={:#x} \
+                 vsid={:#x} -> phys iommu={:#x} sid={:#x}",
+                pv.id, vsid, iommu, sid
+            ),
+            Err(e) => warn!(
+                "DEV_REQ_DMA (get_phys_iommu_token) failed for pviommu id={:#x} \
+                 vsid={:#x}: {e}; guest pviommu ATTACH_DEV will likely fail (-EPERM)",
+                pv.id, vsid
+            ),
+        }
+    }
 }
 
 fn patch_device_tree(fdt: &mut Fdt, info: &DeviceTreeInfo) -> Result<(), RebootReason> {
@@ -1429,6 +1669,17 @@ fn patch_device_tree(fdt: &mut Fdt, info: &DeviceTreeInfo) -> Result<(), RebootR
             error!("Failed to clean pre-polulated DT nodes for device assignment: {e}");
             RebootReason::InvalidFdt
         })?;
+        // clean() just stripped the template's placeholder pkvm,pviommu nodes, so
+        // re-add the host's pviommu node(s) + PCI iommu-map so a passed-through
+        // device's DMA isolation reaches the guest (unvalidated; see
+        // read_pviommu_info). Runs only here, in the no-VM-DTBO branch.
+        patch_pviommu_info(fdt, &info.pviommus, &info.pci_iommu_map).map_err(|e| {
+            error!("Failed to patch pviommu info to DT: {e}");
+            RebootReason::InvalidFdt
+        })?;
+        // pvmfw issues the device pre-assign HVC itself (the "trusted entity" pKVM's
+        // device.c expects), so the guest's pviommu ATTACH_DEV doesn't fail with -EPERM.
+        assign_pviommu_devices(&info.pviommus, &info.pci_iommu_map);
     }
     patch_untrusted_props(fdt, &info.untrusted_props).map_err(|e| {
         error!("Failed to patch untrusted properties: {e}");

@@ -56,6 +56,19 @@ impl<'a> MemorySlices<'a> {
             error!("Failed to read memory range from DT: {e}");
             RebootReason::InvalidFdt
         })?;
+        // crosvm may advertise /memory from PVMFW_START instead of MEM_START (it
+        // folds the pvmfw firmware region into /memory since 658cb3d31). Trim the
+        // firmware region off the front, as read_and_validate_memory_range in
+        // fdt.rs does (the rationale lives there), so the tracker keeps managing
+        // main RAM only.
+        let memory_range = if memory_range.start == crosvm::MEM_START {
+            memory_range
+        } else if memory_range.start == crosvm::PVMFW_START {
+            crosvm::MEM_START..memory_range.end
+        } else {
+            error!("Unexpected /memory base address {:#x}", memory_range.start);
+            return Err(RebootReason::InvalidFdt);
+        };
         debug!("Resizing MemoryTracker to range {memory_range:#x?}");
         resize_available_memory(&memory_range).map_err(|e| {
             error!("Failed to use memory range value from DT: {memory_range:#x?}: {e}");
