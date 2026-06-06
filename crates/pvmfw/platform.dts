@@ -301,6 +301,20 @@
 		#interrupt-cells = <3>;
 		interrupt-controller;
 		reg = <0x00 0x3fff0000 0x00 0x10000>, <PLACEHOLDER4>;
+		ranges;
+
+		/*
+		 * GIC ITS (MSI controller). The guest DT is rebuilt from this template,
+		 * so the ITS node and the PCI msi-parent below must be declared here for
+		 * the guest to have MSI/MSI-X. Address must match crosvm's vGIC ITS
+		 * placement (AARCH64_GIC_ITS_BASE/SIZE); pKVM emulates and constrains
+		 * the ITS in EL2.
+		 */
+		msi: its@40000000 {
+			compatible = "arm,gic-v3-its";
+			msi-controller;
+			reg = <0x00 0x40000000 0x00 0x20000>;
+		};
 	};
 
 	timer {
@@ -352,6 +366,7 @@
 		#address-cells = <3>;
 		#size-cells = <2>;
 		#interrupt-cells = <1>;
+		msi-parent = <&msi>;
 		dma-coherent;
 		memory-region = <&swiotlb>;
 		ranges = <
