@@ -80,6 +80,7 @@ impl MmioSharer {
         }
 
         if let Some(mmio_guard) = get_mmio_guard() {
+            log::debug!("HVC MMIO_GUARD_MAP {base:#x} (granule {:#x})", self.granule);
             mmio_guard.map(base)?;
         }
 
@@ -96,6 +97,7 @@ impl MmioSharer {
         };
 
         while let Some(base) = self.frames.pop_first() {
+            log::debug!("HVC MMIO_GUARD_UNMAP {base:#x}");
             mmio_guard.unmap(base).unwrap();
         }
     }
