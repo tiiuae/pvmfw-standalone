@@ -63,8 +63,11 @@ const VENDOR_HYP_KVM_MMIO_GUARD_ENROLL_FUNC_ID: u32 = 0xc6000006;
 const VENDOR_HYP_KVM_MMIO_GUARD_MAP_FUNC_ID: u32 = 0xc6000007;
 const VENDOR_HYP_KVM_MMIO_GUARD_UNMAP_FUNC_ID: u32 = 0xc6000008;
 
-const VENDOR_HYP_KVM_DEV_REQ_MMIO_FUNC_ID: u32 = 0xc6000012;
-const VENDOR_HYP_KVM_DEV_REQ_DMA_FUNC_ID: u32 = 0xc600001b;
+// Must match the guest kernel's arm-smccc.h: mainline pKVM renumbered these vendor
+// HVCs (DEV_REQ_DMA=61, DEV_REQ_MMIO=63); the older AOSP IDs (0x12/0x1b) are no
+// longer accepted.
+const VENDOR_HYP_KVM_DEV_REQ_MMIO_FUNC_ID: u32 = 0xc600003f; // ARM_SMCCC_KVM_FUNC_DEV_REQ_MMIO (63)
+const VENDOR_HYP_KVM_DEV_REQ_DMA_FUNC_ID: u32 = 0xc600003d; // ARM_SMCCC_KVM_FUNC_DEV_REQ_DMA (61)
 
 pub(super) struct RegularKvmHypervisor;
 
