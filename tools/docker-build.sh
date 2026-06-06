@@ -32,7 +32,8 @@ case "${1:-build-release}" in
     *)             CMD=("$@") ;;
 esac
 
-exec docker run --rm -it \
+TTY_FLAG=$( [ -t 0 ] && echo "-it" || echo "-i" )
+exec docker run --rm $TTY_FLAG \
     --user "$(id -u):$(id -g)" \
     -v "$REPO_ROOT":/work \
     -v "$CARGO_CACHE_DIR":/usr/local/cargo/registry \

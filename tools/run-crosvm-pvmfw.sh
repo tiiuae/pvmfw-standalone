@@ -87,5 +87,5 @@ exec "$CROSVM" run \
     "${FW_FLAG[@]}" \
     --serial type=stdout,console=true,earlycon=true,stdin=true \
     --mem "size=$MEM" --cpus "num-cores=$CPUS" --disable-sandbox \
-    -p "root=/dev/vda1 rootwait console=ttyAMA0" \
+    -p "root=/dev/vda1 rootwait" \
     "$KERNEL"
