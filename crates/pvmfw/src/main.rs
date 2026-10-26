@@ -123,13 +123,10 @@ fn main<'a>(
         (None, true)
     };
 
-    let kaslr_seed = match rand::random_array() {
-        Ok(bytes) => u64::from_ne_bytes(bytes),
-        Err(e) => {
-            warn!("TRNG unavailable ({e}), using zero KASLR seed");
-            0
-        }
-    };
+    let kaslr_seed = u64::from_ne_bytes(rand::random_array().map_err(|e| {
+        error!("Failed to generated guest KASLR seed: {e}");
+        RebootReason::InternalError
+    })?);
     let strict_boot = true;
     modify_for_next_stage(
         fdt,
