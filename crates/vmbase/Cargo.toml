@@ -16,6 +16,9 @@ path = "src/lib.rs"
 default            = ["compat_android_13", "cpu_feat_hafdbs"]
 compat_android_13  = []
 cpu_feat_hafdbs    = []
+# Lets a client register a fallback entropy source and boot without a TRNG,
+# using a fixed stack canary. Development only.
+host_entropy       = []
 
 # Soong: libvmbase  (packages/modules/Virtualization/libs/libvmbase).
 [dependencies]

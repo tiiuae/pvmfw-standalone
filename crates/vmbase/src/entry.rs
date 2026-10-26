@@ -39,10 +39,16 @@ extern "C" fn rust_entry(x0: u64, x1: u64, x2: u64, x3: u64) -> ! {
     let random_guard = &mut stack_guard[..(SIZE_OF_STACK_GUARD - 1)];
 
     if let Err(e) = crate::arch::rand::init() {
+        #[cfg(not(feature = "host_entropy"))]
         panic!("Failed to initialize a source of entropy: {e}");
-    }
-
-    if let Err(e) = rand::fill_with_entropy(random_guard) {
+        // The fallback source is registered later, once the client has parsed its DT.
+        #[cfg(feature = "host_entropy")]
+        {
+            let _ = e;
+            rand::FIXED_STACK_CANARY.store(true, core::sync::atomic::Ordering::Relaxed);
+            random_guard.fill(0xAB);
+        }
+    } else if let Err(e) = rand::fill_with_entropy(random_guard) {
         panic!("Failed to get stack canary entropy: {e}");
     }
 

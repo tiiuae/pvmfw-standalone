@@ -27,6 +27,8 @@ mod dice;
 mod entry;
 mod fdt;
 mod gpt;
+#[cfg(feature = "host_entropy")]
+mod host_entropy;
 mod instance;
 mod memory;
 mod rollback;
@@ -62,6 +64,13 @@ fn main<'a>(
     vm_ref_dt: Option<&[u8]>,
 ) -> Result<(Option<&'a [u8]>, bool), RebootReason> {
     info!("pVM firmware");
+    #[cfg(feature = "host_entropy")]
+    if !host_entropy::init(untrusted_fdt).map_err(|e| {
+        error!("Failed to read /chosen/rng-seed: {e}");
+        RebootReason::InvalidFdt
+    })? {
+        warn!("host_entropy: no /chosen/rng-seed in the DT");
+    }
     debug!("FDT: {:?}", untrusted_fdt.as_ptr());
     debug!("Signed kernel: {:?} ({:#x} bytes)", signed_kernel.as_ptr(), signed_kernel.len());
     debug!("AVB public key: addr={:?}, size={:#x} ({1})", PUBLIC_KEY.as_ptr(), PUBLIC_KEY.len());

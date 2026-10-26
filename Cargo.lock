@@ -535,6 +535,7 @@ dependencies = [
  "pvmfw_fdt_template",
  "service_vm_version",
  "smccc",
+ "spin",
  "static_assertions",
  "tinyvec",
  "uuid",

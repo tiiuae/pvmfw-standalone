@@ -23,6 +23,9 @@ crate-type = ["staticlib"]
 default = ["legacy"]
 # Mirrors Soong's `features: ["legacy"]` on libpvmfw.
 legacy  = []
+# Fall back to the host's /chosen/rng-seed when the hypervisor offers no TRNG.
+# The host can then predict all pvmfw randomness. Development only.
+host_entropy = ["dep:spin", "vmbase/host_entropy"]
 
 # Soong: libpvmfw  (packages/modules/Virtualization/guest/pvmfw/Android.bp).
 [dependencies]
@@ -38,6 +41,7 @@ log                 = { workspace = true }
 pvmfw_avb           = { path = "../pvmfw_avb" }
 pvmfw_embedded_key  = { path = "../pvmfw_embedded_key" }
 pvmfw_fdt_template  = { path = "../pvmfw_fdt_template" }
+spin                = { workspace = true, optional = true }
 static_assertions   = { workspace = true }
 tinyvec             = { workspace = true }
 uuid                = { workspace = true }

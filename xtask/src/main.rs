@@ -29,6 +29,9 @@ enum Cmd {
     Build {
         #[arg(long)]
         release: bool,
+        /// Cargo features for the pvmfw crate, e.g. host_entropy.
+        #[arg(long)]
+        features: Option<String>,
     },
 }
 
@@ -37,7 +40,7 @@ fn main() -> Result<()> {
     match cli.cmd {
         Cmd::CheckDeps => check_deps(),
         Cmd::BuildC { which } => build_c(&which),
-        Cmd::Build { release } => build(release),
+        Cmd::Build { release, features } => build(release, features.as_deref()),
     }
 }
 
@@ -157,7 +160,7 @@ fn check_deps() -> Result<()> {
     Ok(())
 }
 
-fn build(release: bool) -> Result<()> {
+fn build(release: bool, features: Option<&str>) -> Result<()> {
     check_deps().context("dependency check failed")?;
 
     let workspace = workspace_root()?;
@@ -203,6 +206,9 @@ fn build(release: bool) -> Result<()> {
         .current_dir(&workspace);
     if release {
         cargo.arg("--release");
+    }
+    if let Some(features) = features {
+        cargo.arg("--features").arg(features);
     }
     let clang = std::env::var_os("PVMFW_CLANG").unwrap_or_else(|| "clang".into());
     if std::env::var_os("PVMFW_CLANG").is_some() {

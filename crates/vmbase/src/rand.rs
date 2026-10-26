@@ -52,8 +52,39 @@ impl fmt::Debug for Error {
     }
 }
 
+#[cfg(feature = "host_entropy")]
+static FALLBACK: spin::Once<fn(&mut [u8]) -> Result<()>> = spin::Once::new();
+
+#[cfg(feature = "host_entropy")]
+pub(crate) static FIXED_STACK_CANARY: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+/// Registers a source used whenever the platform's fails, e.g. a hypervisor
+/// that offers no SMCCC TRNG.
+#[cfg(feature = "host_entropy")]
+pub fn set_fallback(source: fn(&mut [u8]) -> Result<()>) {
+    FALLBACK.call_once(|| source);
+}
+
+/// Whether entry found no entropy source and used a fixed stack canary.
+#[cfg(feature = "host_entropy")]
+pub fn fixed_stack_canary() -> bool {
+    FIXED_STACK_CANARY.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 /// Fills a slice of bytes with true entropy.
 pub fn fill_with_entropy(s: &mut [u8]) -> Result<()> {
+    let res = fill_from_platform(s);
+    #[cfg(feature = "host_entropy")]
+    if res.is_err() {
+        if let Some(source) = FALLBACK.get() {
+            return source(s);
+        }
+    }
+    res
+}
+
+fn fill_from_platform(s: &mut [u8]) -> Result<()> {
     for chunk in s.chunks_mut(MAX_BYTES_PER_CALL) {
         let entropy = platform_entropy(chunk.len())?;
         chunk.clone_from_slice(&entropy[..chunk.len()]);
