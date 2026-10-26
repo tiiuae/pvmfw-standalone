@@ -46,6 +46,8 @@ impl CBuild {
             "-fvisibility=hidden".into(),
             "-fno-stack-protector".into(),
             "-fno-builtin".into(),
+            "-ffunction-sections".into(),
+            "-fdata-sections".into(),
             "-O2".into(),
             "-g".into(),
             "-Wall".into(),
