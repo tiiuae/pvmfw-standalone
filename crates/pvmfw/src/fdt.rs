@@ -225,66 +225,62 @@ fn patch_bootargs(fdt: &mut Fdt, bootargs: &CStr) -> libfdt::Result<()> {
     node.setprop(c"bootargs", bootargs.to_bytes_with_nul())
 }
 
-/// Reads and validates the memory range in the DT.
+/// Selects guest main memory from the untrusted /memory node.
 ///
-/// Only one memory range is expected with the crosvm setup for now.
+/// crosvm emits the pvmfw firmware region (PVMFW_START..MEM_START) as part of /memory, either
+/// merged into the front of main RAM (658cb3d31, RAM at MEM_START) or as its own range when
+/// main RAM starts higher (e.g. identity-mapped RAM). The firmware region is never handed to
+/// the guest: it is dropped or trimmed, and exactly one main range at or above MEM_START must
+/// remain.
+pub(crate) fn select_main_memory_range(fdt: &Fdt) -> Result<Range<usize>, RebootReason> {
+    let memory = fdt.memory().map_err(|e| {
+        error!("Failed to read memory range from DT: {e}");
+        RebootReason::InvalidFdt
+    })?;
+    let mut main = None;
+    for range in memory {
+        let range = if range == (PVMFW_START..MEM_START) {
+            continue;
+        } else if range.start == PVMFW_START && range.end > MEM_START {
+            MEM_START..range.end
+        } else {
+            range
+        };
+        if range.start < MEM_START || range.is_empty() {
+            error!("Invalid /memory range {range:#x?}");
+            return Err(RebootReason::InvalidFdt);
+        }
+        if main.replace(range).is_some() {
+            error!("The /memory node contains more than one main memory range");
+            return Err(RebootReason::InvalidFdt);
+        }
+    }
+    main.ok_or_else(|| {
+        error!("The /memory node in the DT contains no main memory range.");
+        RebootReason::InvalidFdt
+    })
+}
+
+/// Reads and validates the memory range in the DT.
 fn read_and_validate_memory_range(
     fdt: &Fdt,
     alignment: usize,
 ) -> Result<Range<usize>, RebootReason> {
-    let mut memory = fdt.memory().map_err(|e| {
-        error!("Failed to read memory range from DT: {e}");
-        RebootReason::InvalidFdt
-    })?;
-    let range = memory.next().ok_or_else(|| {
-        error!("The /memory node in the DT contains no range.");
-        RebootReason::InvalidFdt
-    })?;
-    if memory.next().is_some() {
-        warn!(
-            "The /memory node in the DT contains more than one memory range, \
-             while only one is expected."
-        );
-    }
-    let base = range.start;
-    if base % alignment != 0 {
-        error!("Memory base address {:#x} is not aligned to {:#x}", base, alignment);
+    let range = select_main_memory_range(fdt)?;
+    if range.start % alignment != 0 {
+        error!("Memory base address {:#x} is not aligned to {:#x}", range.start, alignment);
         return Err(RebootReason::InvalidFdt);
     }
-    // crosvm 658cb3d31 ("arch: fdt: put pvmfw region in /memory node") folds the
-    // pvmfw firmware region (PVMFW_START..MEM_START) into /memory so the guest can
-    // reclaim it, making the advertised base PVMFW_START. Accept that layout but
-    // trim the firmware region off the front, so only main RAM is managed and
-    // re-advertised (patch_memory_range emits MEM_START + the trimmed size); older
-    // crosvm advertises MEM_START directly. Reject any other base.
-    // TODO: the reclaim could be honoured instead: jump_to_payload
-    // already zeroes .data/.bss and the stacks at handoff, preserving only the
-    // next-stage DICE handover, which is advertised via the google,open-dice
-    // /reserved-memory node. Declining is simply the smaller change.
-    let range = if base == MEM_START {
-        range
-    } else if base == PVMFW_START {
-        MEM_START..range.end
-    } else {
-        error!("Memory base address {:#x} is not {:#x} or {:#x}", base, MEM_START, PVMFW_START);
-        return Err(RebootReason::InvalidFdt);
-    };
-
     let size = range.len();
     if size % alignment != 0 {
         error!("Memory size {:#x} is not aligned to {:#x}", size, alignment);
-        return Err(RebootReason::InvalidFdt);
-    }
-
-    if size == 0 {
-        error!("Memory size is 0");
         return Err(RebootReason::InvalidFdt);
     }
     Ok(range)
 }
 
 fn patch_memory_range(fdt: &mut Fdt, memory_range: &Range<usize>) -> libfdt::Result<()> {
-    let addr = u64::try_from(MEM_START).unwrap();
+    let addr = u64::try_from(memory_range.start).unwrap();
     let size = u64::try_from(memory_range.len()).unwrap();
     fdt.node_mut(c"/memory")?
         .ok_or(FdtError::NotFound)?

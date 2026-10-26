@@ -252,7 +252,7 @@ impl MemoryTracker {
     ///
     /// This function fails if it contains regions that are not included within the new size.
     fn shrink(&mut self, range: &MemoryRange) -> Result<()> {
-        if range.start != self.total.start {
+        if range.start < self.total.start {
             return Err(MemoryTrackerError::DifferentBaseAddress);
         }
         if self.total.end < range.end {
