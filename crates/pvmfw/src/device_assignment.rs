@@ -861,6 +861,7 @@ impl AssignedDeviceInfo {
                     error!("Hypervisor error while requesting IOMMU token ({pviommu:?}, {vsid:?}): {e}");
                     DeviceAssignmentError::InvalidIommus
                 })?;
+            info!("Device assignment: DEV_REQ_DMA returned phys iommu token {id:#x} sid {sid:#x}");
 
             let pos = physical_device_iommu
                 .iter()
