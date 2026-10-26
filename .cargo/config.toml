@@ -19,6 +19,8 @@ rustflags = [
     "-C", "codegen-units=1",
     "-Z", "stack-protector=strong",
     "-Z", "tls-model=local-exec",
+    "--cfg", "dice_changes",
+    "--check-cfg", "cfg(dice_changes)",
 ]
 
 # `cargo xtask <subcommand>` -> runs the xtask binary on the host.

@@ -83,9 +83,12 @@ fn main<'a>(
     // Policy/Hidden ABI: If the pvmfw loader (typically ABL) didn't pass a DICE handover (which is
     // technically still mandatory, as per the config data specification), skip DICE, AVB, and RBP.
     // This is to support Qualcomm QTVMs, which perform guest image verification in TrustZone.
-    let (verified_boot_data, debuggable, guest_page_size) = {
+    let (verified_boot_data, debuggable, guest_page_size) = if current_dice_handover.is_none() {
         warn!("Verified boot is disabled!");
-        (None, true, SIZE_4KB)
+        (None, false, SIZE_4KB)
+    } else {
+        let (dat, debug, sz) = perform_verified_boot(signed_kernel, ramdisk)?;
+        (Some(dat), debug, sz)
     };
 
     let hyp_page_size = hypervisor_backends::get_granule_size();
@@ -152,13 +155,10 @@ fn parse_dice_handover(
     let Some(bytes) = bytes else {
         return Ok((None, false));
     };
-    let dice_handover = match bcc_handover_parse(bytes) {
-        Ok(h) => h,
-        Err(e) => {
-            warn!("Invalid DICE Handover: {e:?}, skipping DICE");
-            return Ok((None, false));
-        }
-    };
+    let dice_handover = bcc_handover_parse(bytes).map_err(|e| {
+        error!("Invalid DICE Handover: {e:?}");
+        RebootReason::InvalidDiceHandover
+    })?;
     trace!("DICE handover: {dice_handover:x?}");
 
     let dice_chain_info = DiceChainInfo::new(dice_handover.bcc()).map_err(|e| {
@@ -230,7 +230,6 @@ fn perform_dice_derivation<'a>(
     Ok(next_dice_handover)
 }
 
-#[allow(dead_code)]
 fn perform_verified_boot<'a>(
     signed_kernel: &[u8],
     ramdisk: Option<&[u8]>,

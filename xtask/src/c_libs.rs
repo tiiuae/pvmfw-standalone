@@ -273,8 +273,8 @@ pub fn build_libfdt_baremetal(b: &CBuild) -> Result<PathBuf> {
     b.build_lib("fdt_baremetal", &srcs, &[], &includes)
 }
 
-// libavb_baremetal: avb_sources (15) + avb_sysdeps_posix.c + libavb/boringssl/sha.c
-// = 17 .c files. See external/avb/Android.bp `avb_sources`,
+// libavb_baremetal: avb_sources (16) + avb_sysdeps_posix.c + avb_crypto_ops_impl_boringssl (2)
+// = 19 .c files. See external/avb/Android.bp `avb_sources`,
 // `libavb_baremetal_defaults`, `avb_crypto_ops_impl_boringssl`.
 const AVB_SOURCES: &[&str] = &[
     "libavb/avb_chain_partition_descriptor.c",
@@ -286,6 +286,7 @@ const AVB_SOURCES: &[&str] = &[
     "libavb/avb_hash_descriptor.c",
     "libavb/avb_hashtree_descriptor.c",
     "libavb/avb_kernel_cmdline_descriptor.c",
+    "libavb/avb_mldsa.c",
     "libavb/avb_property_descriptor.c",
     "libavb/avb_rsa.c",
     "libavb/avb_slot_verify.c",
@@ -293,6 +294,7 @@ const AVB_SOURCES: &[&str] = &[
     "libavb/avb_vbmeta_image.c",
     "libavb/avb_version.c",
     "libavb/avb_sysdeps_posix.c",
+    "libavb/boringssl/mldsa.c",
     "libavb/boringssl/sha.c",
 ];
 
