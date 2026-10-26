@@ -924,7 +924,7 @@ impl AssignedDeviceInfo {
         dst.setprop(c"reg", &to_be_bytes(&self.reg))?;
         if let Some(interrupts) = &self.interrupts {
             dst.setprop(c"interrupts", interrupts)?;
-        } else {
+        } else if dst.as_node().getprop(c"interrupts")?.is_some() {
             dst.nop_property(c"interrupts")?;
         }
 
