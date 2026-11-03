@@ -607,6 +607,8 @@ fn validate_vm_ref_dt(
 
 #[derive(Debug)]
 struct PciInfo {
+    /// ECAM window (base, size) as the VMM placed it.
+    cam: (u64, u64),
     ranges: [PciAddrRange; 2],
     irq_masks: ArrayVec<[PciIrqMask; PciInfo::MAX_IRQS]>,
     irq_maps: ArrayVec<[PciIrqMap; PciInfo::MAX_IRQS]>,
@@ -694,7 +696,16 @@ fn read_pci_info_from(fdt: &Fdt) -> libfdt::Result<PciInfo> {
         return Err(FdtError::NoSpace);
     }
 
-    Ok(PciInfo { ranges: [range0, range1], irq_masks, irq_maps })
+    // The template's ECAM base is AOSP crosvm's. Take the VMM's, as for the ranges,
+    // but only a full-size window that sits below guest RAM.
+    let reg = node.first_reg()?;
+    let cam = (reg.addr, reg.size.ok_or(FdtError::NotFound)?);
+    if cam.1 != 0x100_0000 || cam.0.checked_add(cam.1).is_none_or(|end| end > MEM_START as u64) {
+        warn!("Invalid PCI ECAM window {:#x}+{:#x}", cam.0, cam.1);
+        return Err(FdtError::BadValue);
+    }
+
+    Ok(PciInfo { cam, ranges: [range0, range1], irq_masks, irq_maps })
 }
 
 fn validate_pci_info(pci_info: &mut PciInfo, memory_range: &Range<usize>) -> Result<(), RebootReason> {
@@ -867,6 +878,8 @@ fn patch_pci_info(fdt: &mut Fdt, pci_info: &PciInfo) -> libfdt::Result<()> {
 
     let irq_maps_size = pci_info.irq_maps.len() * size_of::<PciIrqMap>();
     node.trimprop(c"interrupt-map", irq_maps_size)?;
+
+    node.setprop_inplace(c"reg", [pci_info.cam.0.to_be(), pci_info.cam.1.to_be()].as_bytes())?;
 
     node.setprop_inplace(
         c"ranges",
