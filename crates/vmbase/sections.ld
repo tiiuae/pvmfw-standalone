@@ -63,7 +63,7 @@ SECTIONS
 	 */
 	.data : ALIGN(4096) {
 		data_begin = .;
-		*(.data.*)
+		*(.data .data.*)
 		/*
 		 * The entry point code assumes that .data is a multiple of 32
 		 * bytes long.
@@ -86,7 +86,7 @@ SECTIONS
 	/* The entry point code assumes that .bss is 16-byte aligned. */
 	.bss : ALIGN(16)  {
 		bss_begin = .;
-		*(.bss.*)
+		*(.bss .bss.*)
 		*(COMMON)
 		. = ALIGN(16);
 		bss_end = .;
