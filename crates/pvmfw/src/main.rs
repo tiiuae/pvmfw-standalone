@@ -102,6 +102,9 @@ fn main<'a>(
         let (dat, debug, sz) = perform_verified_boot(signed_kernel, ramdisk)?;
         (Some(dat), debug, sz)
     };
+    if let Some(ref data) = verified_boot_data {
+        register_g2g_identity(data)?;
+    }
 
     let hyp_page_size = hypervisor_backends::get_granule_size();
     let _ =
@@ -255,6 +258,41 @@ fn perform_verified_boot<'a>(
     let guest_page_size = verified_boot_data.page_size.unwrap_or(SIZE_4KB);
 
     Ok((verified_boot_data, debuggable, guest_page_size))
+}
+
+/// pKVM guest-to-guest GUEST_ID_REGISTER (vendor hyp call 14).
+const VENDOR_HYP_KVM_GUEST_ID_REGISTER_FUNC_ID: u32 = 0xc600000e;
+
+/// Registers the VM's guest-to-guest identity: the first 128 bits of
+/// SHA-256("pkvm-g2g-id:" || trusted public key || com.android.virt.name).
+///
+/// pKVM accepts a registration only from a VM it booted through its own pvmfw,
+/// and only once, so the payload cannot change the name afterwards. A verified
+/// payload without a name, or one whose name pKVM refuses, is not booted.
+fn register_g2g_identity(data: &VerifiedBootData) -> Result<(), RebootReason> {
+    let Some(name) = data.name.as_deref() else {
+        error!("Verified payload has no com.android.virt.name; not booting it");
+        return Err(RebootReason::PayloadVerificationError);
+    };
+    let digest = Digester::sha256()
+        .digest(&[&b"pkvm-g2g-id:"[..], data.public_key, name.as_bytes()].concat())
+        .map_err(|e| {
+            error!("Failed to hash the guest-to-guest identity: {e}");
+            RebootReason::InternalError
+        })?;
+    let lo = u64::from_le_bytes(digest[0..8].try_into().unwrap());
+    let hi = u64::from_le_bytes(digest[8..16].try_into().unwrap());
+
+    let mut args = [0u64; 17];
+    args[0] = lo;
+    args[1] = hi;
+    let res = smccc::hvc64(VENDOR_HYP_KVM_GUEST_ID_REGISTER_FUNC_ID, args);
+    if res[0] != 0 {
+        error!("GUEST_ID_REGISTER({hi:#x}:{lo:#x}) for {name:?} refused: {:#x}", res[0]);
+        return Err(RebootReason::InternalError);
+    }
+    info!("Guest-to-guest identity {hi:#x}:{lo:#x} for {name:?}, incarnation {}", res[1]);
+    Ok(())
 }
 
 // Get the "salt" which is one of the input for DICE derivation.
