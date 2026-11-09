@@ -264,7 +264,11 @@ fn perform_verified_boot<'a>(
 const VENDOR_HYP_KVM_GUEST_ID_REGISTER_FUNC_ID: u32 = 0xc600000e;
 
 /// Registers the VM's guest-to-guest identity: the first 128 bits of
-/// SHA-256("pkvm-g2g-id:" || trusted public key || com.android.virt.name).
+/// SHA-256("pkvm-g2g-id:" || authority hash || com.android.virt.name).
+///
+/// The authority hash is the hash of the verifying public key that DICE also
+/// records, so a guest with the same signing key can compute any peer's
+/// identity from its own DICE chain and the peer's well-known name.
 ///
 /// pKVM accepts a registration only from a VM it booted through its own pvmfw,
 /// and only once, so the payload cannot change the name afterwards. A verified
@@ -274,8 +278,12 @@ fn register_g2g_identity(data: &VerifiedBootData) -> Result<(), RebootReason> {
         error!("Verified payload has no com.android.virt.name; not booting it");
         return Err(RebootReason::PayloadVerificationError);
     };
+    let auth_hash = diced_open_dice::hash(data.public_key).map_err(|e| {
+        error!("Failed to hash the payload's public key: {e:?}");
+        RebootReason::InternalError
+    })?;
     let digest = Digester::sha256()
-        .digest(&[&b"pkvm-g2g-id:"[..], data.public_key, name.as_bytes()].concat())
+        .digest(&[&b"pkvm-g2g-id:"[..], &auth_hash[..], name.as_bytes()].concat())
         .map_err(|e| {
             error!("Failed to hash the guest-to-guest identity: {e}");
             RebootReason::InternalError
