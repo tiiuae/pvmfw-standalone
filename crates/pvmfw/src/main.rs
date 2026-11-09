@@ -49,7 +49,7 @@ use log::{debug, error, info, trace, warn};
 use pvmfw_avb::verify_payload;
 use pvmfw_avb::DebugLevel;
 use pvmfw_avb::VerifiedBootData;
-use pvmfw_embedded_key::PUBLIC_KEY;
+use pvmfw_embedded_key::{IS_AOSP_TEST_KEY, PUBLIC_KEY};
 use vmbase::heap;
 use vmbase::memory::{flush, SIZE_4KB};
 use vmbase::rand;
@@ -74,6 +74,9 @@ fn main<'a>(
     debug!("FDT: {:?}", untrusted_fdt.as_ptr());
     debug!("Signed kernel: {:?} ({:#x} bytes)", signed_kernel.as_ptr(), signed_kernel.len());
     debug!("AVB public key: addr={:?}, size={:#x} ({1})", PUBLIC_KEY.as_ptr(), PUBLIC_KEY.len());
+    if IS_AOSP_TEST_KEY {
+        warn!("AVB public key is AOSP's public test key, any guest signed with it will boot");
+    }
     if let Some(rd) = ramdisk {
         debug!("Ramdisk: {:?} ({:#x} bytes)", rd.as_ptr(), rd.len());
     } else {
