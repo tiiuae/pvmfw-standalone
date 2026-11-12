@@ -1613,6 +1613,57 @@ fn assign_pviommu_devices(pviommus: &[PviommuInfo], iommu_map: &Option<Vec<u8>>)
     }
 }
 
+/// With a VM DTBO, carries only the `pkvm,pviommu` nodes the PCI `iommu-map`
+/// references, as `pci-pviommuN` with phandles above every phandle already in the
+/// guest DT, and rewrites the map to point at them. The validated platform-device
+/// pviommus from the DTBO are left alone. Like `patch_pviommu_info`, this trusts
+/// the host's PCI IOMMU topology (see `read_pviommu_info`).
+fn patch_pci_pviommu_info(
+    fdt: &mut Fdt,
+    pviommus: &[PviommuInfo],
+    iommu_map: &Option<Vec<u8>>,
+) -> libfdt::Result<()> {
+    let Some(map) = iommu_map else { return Ok(()) };
+    let mut next_phandle: u32 = u32::from(fdt.max_phandle()?) + 1;
+    let mut new_map = map.clone();
+    // (host phandle, guest phandle) of each pviommu carried so far.
+    let mut carried: Vec<(u32, u32)> = Vec::new();
+    for entry in new_map.chunks_exact_mut(4 * size_of::<u32>()) {
+        let host = u32::from_be_bytes(entry[4..8].try_into().unwrap());
+        let guest = match carried.iter().find(|(h, _)| *h == host) {
+            Some((_, g)) => *g,
+            None => {
+                let pv = pviommus.iter().find(|p| p.phandle == host).ok_or(FdtError::NotFound)?;
+                if carried.len() >= 10 {
+                    return Err(FdtError::BadValue);
+                }
+                let mut name = b"pci-pviommu0".to_vec();
+                name[11] = b'0' + carried.len() as u8;
+                let name = CString::new(name).map_err(|_| FdtError::BadValue)?;
+                let g = next_phandle;
+                next_phandle += 1;
+                info!(
+                    "Carrying host pkvm,pviommu {:?} (id {:#x}) for the PCI iommu-map as {:?}, \
+                     phandle {:#x} (host PCI IOMMU topology)",
+                    pv.name, pv.id, name, g
+                );
+                let mut node = fdt.root_mut().add_subnode(name.as_c_str())?;
+                node.setprop(c"compatible", b"pkvm,pviommu\0")?;
+                node.setprop(c"#iommu-cells", &pv.iommu_cells.to_be_bytes())?;
+                node.setprop(c"id", &pv.id.to_be_bytes())?;
+                node.setprop(c"phandle", &g.to_be_bytes())?;
+                carried.push((host, g));
+                g
+            }
+        };
+        entry[4..8].copy_from_slice(&guest.to_be_bytes());
+    }
+    let mut pci =
+        fdt.root_mut().next_compatible(c"pci-host-cam-generic")?.ok_or(FdtError::NotFound)?;
+    pci.setprop(c"iommu-map", &new_map)?;
+    Ok(())
+}
+
 fn patch_device_tree(fdt: &mut Fdt, info: &DeviceTreeInfo) -> Result<(), RebootReason> {
     if let Some((start, end)) = &info.initrd_range {
         patch_initrd_range(fdt, start, end).map_err(|e| {
@@ -1673,6 +1724,14 @@ fn patch_device_tree(fdt: &mut Fdt, info: &DeviceTreeInfo) -> Result<(), RebootR
             error!("Failed to patch device assignment info to DT: {e}");
             RebootReason::InvalidFdt
         })?;
+        // The VM DTBO describes platform devices only. PCI passthrough devices are
+        // not DT nodes; their DMA isolation is the PCI iommu-map, so carry it too,
+        // under fresh names and phandles, and pre-assign each device.
+        patch_pci_pviommu_info(fdt, &info.pviommus, &info.pci_iommu_map).map_err(|e| {
+            error!("Failed to patch PCI pviommu info to DT: {e}");
+            RebootReason::InvalidFdt
+        })?;
+        assign_pviommu_devices(&info.pviommus, &info.pci_iommu_map);
     } else {
         device_assignment::clean(fdt).map_err(|e| {
             error!("Failed to clean pre-polulated DT nodes for device assignment: {e}");
