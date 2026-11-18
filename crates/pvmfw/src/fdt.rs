@@ -1600,6 +1600,16 @@ fn assign_pviommu_devices(pviommus: &[PviommuInfo], iommu_map: &Option<Vec<u8>>)
     }
 }
 
+/// The phandle of the guest pkvm,pviommu node with this id, if there is one.
+fn guest_pviommu_phandle(fdt: &Fdt, id: u32) -> libfdt::Result<Option<u32>> {
+    for node in fdt.compatible_nodes(c"pkvm,pviommu")? {
+        if node.getprop_u32(c"id")? == Some(id) {
+            return Ok(node.get_phandle()?.map(u32::from));
+        }
+    }
+    Ok(None)
+}
+
 /// With a VM DTBO, carries only the `pkvm,pviommu` nodes the PCI `iommu-map`
 /// references, as `pci-pviommuN` with phandles above every phandle already in the
 /// guest DT, and rewrites the map to point at them. The validated platform-device
@@ -1615,15 +1625,20 @@ fn patch_pci_pviommu_info(
     let mut new_map = map.clone();
     // (host phandle, guest phandle) of each pviommu carried so far.
     let mut carried: Vec<(u32, u32)> = Vec::new();
+    // The DTBO path already wrote a guest node for every pvIOMMU id it
+    // kept: point the iommu-map at those, so that ids stay unique.
+    for pv in pviommus {
+        if let Some(g) = guest_pviommu_phandle(fdt, pv.id)? {
+            info!("PCI iommu-map: using the guest pkvm,pviommu with id {:#x}, phandle {:#x}", pv.id, g);
+            carried.push((pv.phandle, g));
+        }
+    }
     for entry in new_map.chunks_exact_mut(4 * size_of::<u32>()) {
         let host = u32::from_be_bytes(entry[4..8].try_into().unwrap());
         let guest = match carried.iter().find(|(h, _)| *h == host) {
             Some((_, g)) => *g,
             None => {
                 let pv = pviommus.iter().find(|p| p.phandle == host).ok_or(FdtError::NotFound)?;
-                if carried.len() >= 10 {
-                    return Err(FdtError::BadValue);
-                }
                 let mut name = b"pci-pviommu0".to_vec();
                 name[11] = b'0' + carried.len() as u8;
                 let name = CString::new(name).map_err(|_| FdtError::BadValue)?;
