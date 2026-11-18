@@ -1610,10 +1610,10 @@ fn guest_pviommu_phandle(fdt: &Fdt, id: u32) -> libfdt::Result<Option<u32>> {
     Ok(None)
 }
 
-/// With a VM DTBO, carries only the `pkvm,pviommu` nodes the PCI `iommu-map`
-/// references, as `pci-pviommuN` with phandles above every phandle already in the
-/// guest DT, and rewrites the map to point at them. The validated platform-device
-/// pviommus from the DTBO are left alone. Like `patch_pviommu_info`, this trusts
+/// With a VM DTBO, points the PCI `iommu-map` at the guest `pkvm,pviommu` nodes
+/// the DTBO path already wrote for the same ids, so that ids stay unique, and
+/// adds a `pci-pviommuN` node, with a phandle above every phandle already in the
+/// guest DT, only for an id that has none. Like `patch_pviommu_info`, this trusts
 /// the host's PCI IOMMU topology (see `read_pviommu_info`).
 fn patch_pci_pviommu_info(
     fdt: &mut Fdt,
@@ -1727,8 +1727,8 @@ fn patch_device_tree(fdt: &mut Fdt, info: &DeviceTreeInfo) -> Result<(), RebootR
             RebootReason::InvalidFdt
         })?;
         // The VM DTBO describes platform devices only. PCI passthrough devices are
-        // not DT nodes; their DMA isolation is the PCI iommu-map, so carry it too,
-        // under fresh names and phandles, and pre-assign each device.
+        // not DT nodes; their DMA isolation is the PCI iommu-map, so carry it too
+        // and pre-assign each device.
         patch_pci_pviommu_info(fdt, &info.pviommus, &info.pci_iommu_map).map_err(|e| {
             error!("Failed to patch PCI pviommu info to DT: {e}");
             RebootReason::InvalidFdt
