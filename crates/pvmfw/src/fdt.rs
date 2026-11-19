@@ -1621,6 +1621,11 @@ fn patch_pci_pviommu_info(
     iommu_map: &Option<Vec<u8>>,
 ) -> libfdt::Result<()> {
     let Some(map) = iommu_map else { return Ok(()) };
+    // Entries are <rid pviommu-phandle vsid length>, 4 cells each.
+    if map.len() % (4 * size_of::<u32>()) != 0 {
+        error!("PCI iommu-map is {} bytes, not a multiple of 16", map.len());
+        return Err(FdtError::BadValue);
+    }
     let mut next_phandle: u32 = u32::from(fdt.max_phandle()?) + 1;
     let mut new_map = map.clone();
     // (host phandle, guest phandle) of each pviommu carried so far.
@@ -1635,6 +1640,11 @@ fn patch_pci_pviommu_info(
     }
     for entry in new_map.chunks_exact_mut(4 * size_of::<u32>()) {
         let host = u32::from_be_bytes(entry[4..8].try_into().unwrap());
+        let pv = pviommus.iter().find(|p| p.phandle == host).ok_or(FdtError::NotFound)?;
+        if pv.iommu_cells != 1 {
+            error!("PCI iommu-map pkvm,pviommu id {:#x} has #iommu-cells = {}, expected 1", pv.id, pv.iommu_cells);
+            return Err(FdtError::BadValue);
+        }
         let guest = match carried.iter().find(|(h, _)| *h == host) {
             Some((_, g)) => *g,
             None => {
