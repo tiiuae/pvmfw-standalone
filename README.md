@@ -64,6 +64,40 @@ cargo xtask build --release
 
 Final artifact: `target/pvmfw.bin`.
 
+### Build via Nix
+
+```sh
+nix build .#pvmfw
+nix build '.#pvmfw^*'
+nix develop
+```
+
+The first writes `result/pvmfw.bin`. The second also writes
+`result-elf/pvmfw.elf`, which carries debug info. `nix develop` opens a shell
+with the pinned toolchain for `cargo xtask build --release`.
+
+The Nix build does not use the git submodules. `package.nix` fetches the same
+four revisions with `fetchgit`, so a submodule bump needs the matching `rev` and
+`hash` updated there.
+
+Without `avbPublicKey` the firmware embeds AOSP's public `testkey_rsa4096`, so
+it accepts any guest signed with that well-known key. Development only.
+
+The package takes two overridable arguments:
+
+```nix
+pvmfw.override {
+  avbPublicKey = ./guest_avb.pub.pem;
+  features = [ "host_entropy" ];
+}
+```
+
+`avbPublicKey` must be the public half. The Nix store is world-readable, and a
+private key is rejected.
+
+Other flakes consume it with `inputs.pvmfw.lib.mkPackage { inherit pkgs; }` or
+`inputs.pvmfw.overlays.default`.
+
 ### Build via Docker (no toolchain on host)
 
 If clang 20+ is not available on the host, use the bundled image:

@@ -1,6 +1,8 @@
 /target
 /target-firmware
 /target-docker
+/result
+/result-*
 /.cargo-cache
 **/*.rs.bk
 Cargo.lock.bak
